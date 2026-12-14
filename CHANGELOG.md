@@ -12,6 +12,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Build `bindgen` without its `prettyplease` feature to prevent version conflicts between `syn` v2
   and v3.
 - Upgrade to Mbed TLS version [3.6.8](https://github.com/Mbed-TLS/mbedtls/releases/tag/v3.6.8).
+- Upgrade to open62541 version
+  [1.5.11](https://github.com/open62541/open62541/releases/tag/v1.5.11).
 
 ## [0.6.6] - 2026-11-02
 
