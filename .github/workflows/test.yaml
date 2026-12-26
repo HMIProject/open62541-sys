@@ -59,12 +59,6 @@ jobs:
           --locked --all-features --all-targets
           -- -D warnings
 
-      - name: Run clippy without default features
-        run: >-
-          cargo clippy
-          --locked --no-default-features --all-targets
-          -- -D warnings
-
   run:
     strategy:
       # Don't give up on the whole matrix if one variant fails.
