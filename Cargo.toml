@@ -83,8 +83,6 @@ as_ptr_cast_mut = "warn"
 as_underscore = "warn"
 clone_on_ref_ptr = "warn"
 error_impl_error = "warn"
-# We use `expect()` to panic in build script.
-ok_expect = "allow"
 fallible_impl_from = "warn"
 get_unwrap = "warn"
 indexing_slicing = "warn"
