@@ -22,6 +22,47 @@ env:
   RUST_BACKTRACE: short
 
 jobs:
+  # Lints differ between Rust versions. The latest stable version is covered by
+  # `pre-commit.yaml`.
+  clippy-msrv:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Install Rust toolchain
+        # Use specific Rust version that is the minimum supported `rust-version`
+        # (MSRV). Keep in sync with `Cargo.toml` and the other jobs in this file.
+        # Specify the Rust toolchain explicitly to prevent issues with Dependabot.
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.85"
+          components: clippy
+
+      # Check out the repository before the remaining steps that depend on it.
+      # All preceding steps are independent of the repository contents.
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          submodules: recursive
+
+      - name: Cache Rust toolchain and build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          # The cache should not be shared between different workflows and jobs.
+          shared-key: ${{ github.workflow }}-${{ github.job }}
+
+      - name: Run clippy with all features enabled
+        run: >-
+          cargo clippy
+          --locked --all-features --all-targets
+          -- -D warnings
+
+      - name: Run clippy without default features
+        run: >-
+          cargo clippy
+          --locked --no-default-features --all-targets
+          -- -D warnings
+
   run:
     strategy:
       # Don't give up on the whole matrix if one variant fails.
@@ -89,7 +130,7 @@ jobs:
 
       - name: Install Rust toolchain
         # Use specific Rust version that is the minimum supported `rust-version`
-        # (MSRV) from `Cargo.toml`.
+        # (MSRV). Keep in sync with `Cargo.toml` and the other jobs in this file.
         # Specify the Rust toolchain explicitly to prevent issues with Dependabot.
         uses: dtolnay/rust-toolchain@master
         with:
