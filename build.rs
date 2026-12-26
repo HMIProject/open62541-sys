@@ -5,6 +5,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use bindgen::callbacks::{IntKind, Token};
+
 /// Target path in CMake build for include files.
 const CMAKE_INCLUDE: &str = "include";
 /// Target path in CMake build for lib files.
@@ -17,6 +19,9 @@ const LIB_BASE: &str = "open62541";
 /// compilation of static (inline) functions from `open62541` itself. This may be an arbitrary name;
 /// the `cc` build adds it as `rustc-link-lib` automatically.
 const LIB_EXT: &str = "open62541-ext";
+
+/// Prefix of macros that define status codes in `open62541`.
+const STATUS_CODE_PREFIX: &str = "UA_STATUSCODE_";
 
 /// C compiler flags for building native code with ASAN (address sanitizer).
 const ASAN_FLAGS: &[&str] = &["-fsanitize=address", "-fno-omit-frame-pointer"];
@@ -450,6 +455,28 @@ impl bindgen::callbacks::ParseCallbacks for CustomCallbacks {
     fn read_env_var(&self, key: &str) {
         // Make sure to rerun build when environment variable changes.
         println!("cargo:rerun-if-env-changed={key}");
+    }
+
+    fn modify_macro(&self, name: &str, tokens: &mut Vec<Token>) {
+        // Status codes are defined as `((UA_StatusCode) 0x...)`. `bindgen` is not able to parse type
+        // casts and would skip them, so we remove the cast (and restore the type in `int_macro()`).
+        if name.starts_with(STATUS_CODE_PREFIX) {
+            let cast: [&[u8]; 3] = [b"(", b"UA_StatusCode", b")"];
+            if let Some(start) = tokens
+                .windows(cast.len())
+                .position(|window| window.iter().map(|token| &*token.raw).eq(cast))
+            {
+                tokens.drain(start..start + cast.len());
+            }
+        }
+    }
+
+    fn int_macro(&self, name: &str, _value: i64) -> Option<IntKind> {
+        name.starts_with(STATUS_CODE_PREFIX)
+            .then_some(IntKind::Custom {
+                name: "UA_StatusCode",
+                is_signed: false,
+            })
     }
 
     fn item_name(&self, original_item_name: bindgen::callbacks::ItemInfo<'_>) -> Option<String> {
