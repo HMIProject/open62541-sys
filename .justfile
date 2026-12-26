@@ -13,7 +13,7 @@ clippy:
 
 # Check the standalone build of all crates for each feature
 check-features:
-    cargo hack check --each-feature --no-dev-deps
+    cargo hack check --each-feature --exclude-features default --no-dev-deps
 
 # Check the dependencies of all crates with default features
 check-crates:
