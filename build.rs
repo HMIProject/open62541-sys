@@ -81,7 +81,7 @@ fn main() {
     // Build related encryption libraries.
     let encryption_dst = encryption.map(|encryption| match encryption {
         Encryption::MbedTls => prepare_mbedtls(src_mbedtls, sanitizer_flags),
-        Encryption::OpenSsl => prepare_openssl(),
+        Encryption::OpenSsl => EncryptionDst::OpenSsl,
     });
 
     // Build `open62541` library.
@@ -230,29 +230,32 @@ enum Encryption {
 
 #[derive(Debug)]
 enum EncryptionDst {
-    MbedTls {
-        dst: PathBuf,
-        libs: &'static [&'static str],
-    },
-    OpenSsl {
-        search: Option<&'static str>,
-        libs: &'static [&'static str],
-    },
+    MbedTls { dst: PathBuf },
+    OpenSsl,
 }
 
 impl EncryptionDst {
     /// Prints instructions for linking the encryption libraries.
     fn rustc_link(&self) {
-        let (search, libs) = match self {
+        let (search, libs): (Option<&str>, &[&str]) = match self {
             // Installed next to `open62541`, no additional search path required.
-            Self::MbedTls { libs, .. } => (None, libs),
-            Self::OpenSsl { search, libs } => (*search, libs),
+            //
+            // The set of MbedTLS libraries that must be linked to work with `open62541` has been
+            // taken from
+            // <https://github.com/open62541/open62541/blob/master/tools/cmake/FindMbedTLS.cmake>.
+            Self::MbedTls { .. } => (None, &["mbedtls", "mbedx509", "mbedcrypto"]),
+            // For macOS, we require the precise link path because we expect OpenSSL to be provided
+            // by using Homebrew.
+            Self::OpenSsl => (
+                env_is("CARGO_CFG_TARGET_OS", "macos").then_some("/opt/homebrew/opt/openssl/lib"),
+                &["ssl", "crypto"],
+            ),
         };
 
         if let Some(search) = search {
             println!("cargo:rustc-link-search={search}");
         }
-        for lib in *libs {
+        for lib in libs {
             println!("cargo:rustc-link-lib={lib}");
         }
     }
@@ -308,23 +311,7 @@ fn prepare_mbedtls(src: PathBuf, sanitizer_flags: &[&str]) -> EncryptionDst {
     // fixed upstream.
     cmake.define("MBEDTLS_FATAL_WARNINGS", "OFF");
 
-    let dst = cmake.build();
-
-    // The set of MbedTLS libraries that must be linked to work with `open62541` has been taken from
-    // <https://github.com/open62541/open62541/blob/master/tools/cmake/FindMbedTLS.cmake>.
-    let libs = &["mbedtls", "mbedx509", "mbedcrypto"];
-
-    EncryptionDst::MbedTls { dst, libs }
-}
-
-fn prepare_openssl() -> EncryptionDst {
-    // For macOS, we require the precise link path because we expect OpenSSL to be provided by using
-    // Homebrew.
-    let search = env_is("CARGO_CFG_TARGET_OS", "macos").then_some("/opt/homebrew/opt/openssl/lib");
-
-    let libs = &["ssl", "crypto"];
-
-    EncryptionDst::OpenSsl { search, libs }
+    EncryptionDst::MbedTls { dst: cmake.build() }
 }
 
 fn build_open62541(
@@ -372,7 +359,7 @@ fn build_open62541(
     // changes the resulting `bindings.rs`.
     let encryption = match encryption {
         None => "OFF",
-        Some(EncryptionDst::MbedTls { dst, .. }) => {
+        Some(EncryptionDst::MbedTls { dst }) => {
             // Skip auto-detection and use explicit folders from `mbedtls` build.
             cmake
                 .define("MBEDTLS_INCLUDE_DIRS", dst.join(CMAKE_INCLUDE))
@@ -381,7 +368,7 @@ fn build_open62541(
                 .define("MBEDCRYPTO_LIBRARY", dst.join(CMAKE_LIB));
             "MBEDTLS"
         }
-        Some(EncryptionDst::OpenSsl { .. }) => "OPENSSL",
+        Some(EncryptionDst::OpenSsl) => "OPENSSL",
     };
 
     cmake.define("UA_ENABLE_ENCRYPTION", encryption);
