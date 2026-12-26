@@ -7,6 +7,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Fix undefined references to Windows system libraries when building for `*-pc-windows-gnu`.
+- Fix build with `-Zsanitizer=address` when the sanitizer runtime of the C compiler is not
+  installed.
+
 ## [0.6.7] - 2026-12-14
 
 ### Changed
