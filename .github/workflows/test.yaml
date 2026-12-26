@@ -165,12 +165,12 @@ jobs:
 
       - name: Build with feature combinations
         run: >-
-          cargo hack --each-feature --exclude-features default
+          cargo hack --each-feature
           build --locked
 
       - name: Run tests (bins/lib/tests/examples) with feature combinations
         run: >-
-          cargo hack --each-feature --exclude-features default
+          cargo hack --each-feature
           test --locked
           --bins --lib --tests --examples
 

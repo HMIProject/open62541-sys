@@ -12,6 +12,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Export missing status codes `UA_STATUSCODE_INFOTYPE_DATAVALUE` and
   `UA_STATUSCODE_INFOBITS_OVERFLOW`.
 
+### Changed
+
+- Breaking: Remove empty feature `default`. Dependents that request it explicitly with
+  `features = ["default"]` must remove that entry.
+
 ### Fixed
 
 - Fix undefined references to Windows system libraries when building for `*-pc-windows-gnu`.

@@ -63,7 +63,6 @@ cc = "1.14.0"
 cmake = "0.1.58"
 
 [features]
-default = []
 mbedtls = []
 
 [lints.rust]
