@@ -91,20 +91,8 @@ fn main() {
     let dst_include = dst.join(CMAKE_INCLUDE);
     let dst_lib = dst.join(CMAKE_LIB);
 
-    if env_is("CARGO_CFG_TARGET_OS", "windows") {
-        // We require the `iphlpapi` library on Windows builds to avoid errors (regarding the use of
-        // `if_nametoindex`, see https://github.com/open62541/open62541/issues/5622).
-        println!("cargo:rustc-link-lib=iphlpapi");
-    }
-
     println!("cargo:rustc-link-search={}", dst_lib.display());
     println!("cargo:rustc-link-lib={LIB_BASE}");
-
-    if env_is("CARGO_CFG_TARGET_OS", "windows") {
-        // `UA_random_secureBytes()` uses `BCryptGenRandom()` on Windows, regardless of whether
-        // encryption is enabled.
-        println!("cargo:rustc-link-lib=bcrypt");
-    }
 
     // For encryption support enabled, we add the libraries that have to be used as dependencies for
     // the final build artifact.
@@ -112,6 +100,18 @@ fn main() {
     // Note: These must come _after_ adding `LIB_BASE` above for linker to resolve dependencies.
     if let Some(encryption_dst) = encryption_dst {
         encryption_dst.rustc_link();
+    }
+
+    if env_is("CARGO_CFG_TARGET_OS", "windows") {
+        // Note: These must come _after_ adding `LIB_BASE` and the encryption libraries above for
+        // linker to resolve dependencies.
+
+        // We require the `iphlpapi` library on Windows builds to avoid errors (regarding the use of
+        // `if_nametoindex`, see https://github.com/open62541/open62541/issues/5622).
+        println!("cargo:rustc-link-lib=iphlpapi");
+        // `BCryptGenRandom()` is used either by `open62541` directly (in `UA_random_secureBytes()`,
+        // without encryption) or by Mbed TLS (as entropy source).
+        println!("cargo:rustc-link-lib=bcrypt");
     }
 
     if env_is("CARGO_CFG_TARGET_ENV", "musl") {
