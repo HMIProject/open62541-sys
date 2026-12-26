@@ -270,8 +270,6 @@ fn prepare_mbedtls(src: PathBuf, sanitizer_flags: &[&str]) -> EncryptionDst {
         .define("CMAKE_INSTALL_INCLUDEDIR", CMAKE_INCLUDE)
         // Some systems (Fedora) default to `lib64/` instead of `lib/` for 64-bit libraries.
         .define("CMAKE_INSTALL_LIBDIR", CMAKE_LIB)
-        // Use same C11 standard as is used for building `open62541`.
-        .define("C_STANDARD", "11")
         // Skip building binary programs unnecessary for linking library.
         .define("ENABLE_PROGRAMS", "OFF")
         // Skip building test programs that we are not going to run anyway.
@@ -332,9 +330,6 @@ fn build_open62541(
         .define("CMAKE_INSTALL_INCLUDEDIR", CMAKE_INCLUDE)
         // Some systems (Fedora) default to `lib64/` instead of `lib/` for 64-bit libraries.
         .define("CMAKE_INSTALL_LIBDIR", CMAKE_LIB)
-        // Explicitly set C11 standard to force Windows variants of `vsnprintf()` to conform to this
-        // standard. This also matches the expected (or supported) C standard of `open62541` itself.
-        .define("C_STANDARD", "11")
         // Override default value `ON` of `UA_ENABLE_DEBUG_SANITIZER`.
         // When the build type is Debug (which is what Cargo uses for test/debug builds) on UNIX with Clang,
         // it automatically appends -fsanitize=address,undefined -fno-omit-frame-pointer to all C compiler flags.
@@ -381,14 +376,10 @@ fn build_open62541(
         Some(EncryptionDst::MbedTls { dst, .. }) => {
             // Skip auto-detection and use explicit folders from `mbedtls` build.
             cmake
-                .define("MBEDTLS_FOLDER_INCLUDE", dst.join(CMAKE_INCLUDE))
-                .define("MBEDTLS_FOLDER_LIBRARY", dst.join(CMAKE_LIB))
-                .define("MBEDCRYPTO_INCLUDE_DIRS", dst.join(CMAKE_INCLUDE))
-                .define("MBEDCRYPTO_LIBRARY", dst.join(CMAKE_LIB))
                 .define("MBEDTLS_INCLUDE_DIRS", dst.join(CMAKE_INCLUDE))
                 .define("MBEDTLS_LIBRARY", dst.join(CMAKE_LIB))
-                .define("MBEDX509_INCLUDE_DIRS", dst.join(CMAKE_INCLUDE))
-                .define("MBEDX509_LIBRARY", dst.join(CMAKE_LIB));
+                .define("MBEDX509_LIBRARY", dst.join(CMAKE_LIB))
+                .define("MBEDCRYPTO_LIBRARY", dst.join(CMAKE_LIB));
             "MBEDTLS"
         }
         Some(EncryptionDst::OpenSsl { .. }) => "OPENSSL",
