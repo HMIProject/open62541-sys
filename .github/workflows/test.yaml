@@ -20,6 +20,8 @@ env:
   CARGO_INCREMENTAL: 0
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: short
+  # Minimum supported Rust version. Keep in sync with `rust-version` in `Cargo.toml`.
+  RUST_MSRV: "1.85"
 
 jobs:
   # Lints differ between Rust versions. The latest stable version is covered by
@@ -30,11 +32,11 @@ jobs:
     steps:
       - name: Install Rust toolchain
         # Use specific Rust version that is the minimum supported `rust-version`
-        # (MSRV). Keep in sync with `Cargo.toml` and the other jobs in this file.
+        # (MSRV).
         # Specify the Rust toolchain explicitly to prevent issues with Dependabot.
         uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: "1.85"
+          toolchain: ${{ env.RUST_MSRV }}
           components: clippy
 
       # Check out the repository before the remaining steps that depend on it.
@@ -130,11 +132,11 @@ jobs:
 
       - name: Install Rust toolchain
         # Use specific Rust version that is the minimum supported `rust-version`
-        # (MSRV). Keep in sync with `Cargo.toml` and the other jobs in this file.
+        # (MSRV).
         # Specify the Rust toolchain explicitly to prevent issues with Dependabot.
         uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: "1.85"
+          toolchain: ${{ env.RUST_MSRV }}
           targets: ${{ matrix.target }}
 
       - name: Install cross-compilation tools

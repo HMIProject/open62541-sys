@@ -3,7 +3,7 @@ name = "open62541-sys"
 version = "0.6.7"
 authors = ["HMI Project"]
 edition = "2024"
-# Keep MSRV in sync with all jobs in `.github/workflows/test.yaml`. Use versions that are at least 6 months old.
+# Keep MSRV in sync with `RUST_MSRV` in `.github/workflows/test.yaml`. Use versions that are at least 6 months old.
 rust-version = "1.85"
 description = "Low-level, unsafe bindings for the C11 library open62541, an open source and free implementation of OPC UA (OPC Unified Architecture)."
 documentation = "https://docs.rs/open62541-sys"
