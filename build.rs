@@ -271,6 +271,12 @@ fn cmake_config(src: PathBuf, sanitizer_flags: &[&str]) -> cmake::Config {
     for flag in sanitizer_flags {
         cmake.cflag(flag).cxxflag(flag);
     }
+    if !sanitizer_flags.is_empty() {
+        // Let CMake check the compiler without linking an executable. This would require the
+        // sanitizer runtime of the C compiler, which may not be installed and is not needed for the
+        // final artifact (it uses the runtime from Rust).
+        cmake.define("CMAKE_TRY_COMPILE_TARGET_TYPE", "STATIC_LIBRARY");
+    }
 
     cmake
 }
