@@ -7,6 +7,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Export missing status codes `UA_STATUSCODE_INFOTYPE_DATAVALUE` and
+  `UA_STATUSCODE_INFOBITS_OVERFLOW`.
+
 ### Fixed
 
 - Fix undefined references to Windows system libraries when building for `*-pc-windows-gnu`.
