@@ -168,10 +168,11 @@ fn main() {
             is_bitfield: false,
             is_global: false,
         })
-        // Use explicit Rust target version that matches the entry in `Cargo.toml`.
+        // Use Rust target version from the entry `rust-version` in `Cargo.toml`.
         .rust_target(
-            bindgen::RustTarget::stable(85, 0)
-                .ok()
+            env::var("CARGO_PKG_RUST_VERSION")
+                .expect("should have CARGO_PKG_RUST_VERSION")
+                .parse()
                 .expect("should be a valid Rust target"),
         )
         // Do not derive `Copy` because most of the data types are not copy-safe (they own memory by
