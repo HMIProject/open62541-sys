@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://json.schemastore.org/github-workflow
 
-name: test
+name: msrv
 
 permissions:
   contents: read
@@ -26,7 +26,7 @@ env:
 jobs:
   # Lints differ between Rust versions. The latest stable version is covered by
   # `pre-commit.yaml`.
-  clippy-msrv:
+  clippy:
     runs-on: ubuntu-latest
 
     steps:
@@ -59,7 +59,7 @@ jobs:
           --locked --all-features --all-targets
           -- -D warnings
 
-  run:
+  test:
     strategy:
       # Don't give up on the whole matrix if one variant fails.
       fail-fast: false
