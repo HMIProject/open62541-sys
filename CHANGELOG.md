@@ -7,6 +7,22 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Export missing status codes `UA_STATUSCODE_INFOTYPE_DATAVALUE` and
+  `UA_STATUSCODE_INFOBITS_OVERFLOW`.
+
+### Changed
+
+- Breaking: Remove empty feature `default`. Dependents that request it explicitly with
+  `features = ["default"]` must remove that entry.
+
+### Fixed
+
+- Fix undefined references to Windows system libraries when building for `*-pc-windows-gnu`.
+- Fix build with `-Zsanitizer=address` when the sanitizer runtime of the C compiler is not
+  installed.
+
 ## [0.6.7] - 2026-12-14
 
 ### Changed

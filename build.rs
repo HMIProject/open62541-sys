@@ -5,6 +5,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use bindgen::callbacks::{IntKind, Token};
+
 /// Target path in CMake build for include files.
 const CMAKE_INCLUDE: &str = "include";
 /// Target path in CMake build for lib files.
@@ -17,6 +19,9 @@ const LIB_BASE: &str = "open62541";
 /// compilation of static (inline) functions from `open62541` itself. This may be an arbitrary name;
 /// the `cc` build adds it as `rustc-link-lib` automatically.
 const LIB_EXT: &str = "open62541-ext";
+
+/// Prefix of macros that define status codes in `open62541`.
+const STATUS_CODE_PREFIX: &str = "UA_STATUSCODE_";
 
 /// C compiler flags for building native code with ASAN (address sanitizer).
 const ASAN_FLAGS: &[&str] = &["-fsanitize=address", "-fno-omit-frame-pointer"];
@@ -38,6 +43,11 @@ fn sanitizer_flags() -> &'static [&'static str] {
     } else {
         &[]
     }
+}
+
+/// Checks if environment variable is set to the given value.
+fn env_is(key: &str, value: &str) -> bool {
+    env::var(key).is_ok_and(|actual| actual == value)
 }
 
 fn main() {
@@ -71,7 +81,7 @@ fn main() {
     // Build related encryption libraries.
     let encryption_dst = encryption.map(|encryption| match encryption {
         Encryption::MbedTls => prepare_mbedtls(src_mbedtls, sanitizer_flags),
-        Encryption::OpenSsl => prepare_openssl(),
+        Encryption::OpenSsl => EncryptionDst::OpenSsl,
     });
 
     // Build `open62541` library.
@@ -81,31 +91,30 @@ fn main() {
     let dst_include = dst.join(CMAKE_INCLUDE);
     let dst_lib = dst.join(CMAKE_LIB);
 
-    if matches!(env::var("CARGO_CFG_TARGET_OS"), Ok(os) if os == "windows") {
-        // We require the `iphlpapi` library on Windows builds to avoid errors (regarding the use of
-        // `if_nametoindex`, see https://github.com/open62541/open62541/issues/5622).
-        println!("cargo:rustc-link-lib=iphlpapi");
-    }
-
     println!("cargo:rustc-link-search={}", dst_lib.display());
     println!("cargo:rustc-link-lib={LIB_BASE}");
-
-    if matches!(env::var("CARGO_CFG_TARGET_OS"), Ok(os) if os == "windows") {
-        // `UA_random_secureBytes()` uses `BCryptGenRandom()` on Windows, regardless of whether
-        // encryption is enabled.
-        println!("cargo:rustc-link-lib=bcrypt");
-    }
 
     // For encryption support enabled, we add the libraries that have to be used as dependencies for
     // the final build artifact.
     //
     // Note: These must come _after_ adding `LIB_BASE` above for linker to resolve dependencies.
     if let Some(encryption_dst) = encryption_dst {
-        encryption_dst.rustc_link_search();
-        encryption_dst.rustc_link_lib();
+        encryption_dst.rustc_link();
     }
 
-    if matches!(env::var("CARGO_CFG_TARGET_ENV"), Ok(env) if env == "musl") {
+    if env_is("CARGO_CFG_TARGET_OS", "windows") {
+        // Note: These must come _after_ adding `LIB_BASE` and the encryption libraries above for
+        // linker to resolve dependencies.
+
+        // We require the `iphlpapi` library on Windows builds to avoid errors (regarding the use of
+        // `if_nametoindex`, see https://github.com/open62541/open62541/issues/5622).
+        println!("cargo:rustc-link-lib=iphlpapi");
+        // `BCryptGenRandom()` is used either by `open62541` directly (in `UA_random_secureBytes()`,
+        // without encryption) or by Mbed TLS (as entropy source).
+        println!("cargo:rustc-link-lib=bcrypt");
+    }
+
+    if env_is("CARGO_CFG_TARGET_ENV", "musl") {
         // Link `libgcc` to resolve `__gcc_personality_v0`. GCC-compiled `open62541` C files that
         // use GCC's cleanup attribute emit a `DW.ref.__gcc_personality_v0` reference in a
         // `.data.rel.local` section. This symbol lives in `libgcc.a`, which is part of the GCC
@@ -163,10 +172,11 @@ fn main() {
             is_bitfield: false,
             is_global: false,
         })
-        // Use explicit Rust target version that matches the entry in `Cargo.toml`.
+        // Use Rust target version from the entry `rust-version` in `Cargo.toml`.
         .rust_target(
-            bindgen::RustTarget::stable(85, 0)
-                .ok()
+            env::var("CARGO_PKG_RUST_VERSION")
+                .expect("should have CARGO_PKG_RUST_VERSION")
+                .parse()
                 .expect("should be a valid Rust target"),
         )
         // Do not derive `Copy` because most of the data types are not copy-safe (they own memory by
@@ -196,7 +206,7 @@ fn main() {
         .expect("should generate `Bindings` instance");
 
     bindings
-        .write_to_file(out_bindings_rs.clone())
+        .write_to_file(out_bindings_rs)
         .expect("should write `bindings.rs`");
 
     // Build `extern.c` and our custom `wrapper.c` that both hold additional helpers that we want to
@@ -220,69 +230,75 @@ enum Encryption {
 
 #[derive(Debug)]
 enum EncryptionDst {
-    MbedTls {
-        dst: PathBuf,
-        libs: Vec<&'static str>,
-    },
-    OpenSsl {
-        search: Option<&'static str>,
-        libs: Vec<&'static str>,
-    },
+    MbedTls { dst: PathBuf },
+    OpenSsl,
 }
 
 impl EncryptionDst {
-    const fn search(&self) -> Option<&'static str> {
-        match self {
-            EncryptionDst::MbedTls { .. } => None,
-            EncryptionDst::OpenSsl { search, .. } => *search,
-        }
-    }
+    /// Prints instructions for linking the encryption libraries.
+    fn rustc_link(&self) {
+        let (search, libs): (Option<&str>, &[&str]) = match self {
+            // Installed next to `open62541`, no additional search path required.
+            //
+            // The set of MbedTLS libraries that must be linked to work with `open62541` has been
+            // taken from
+            // <https://github.com/open62541/open62541/blob/master/tools/cmake/FindMbedTLS.cmake>.
+            Self::MbedTls { .. } => (None, &["mbedtls", "mbedx509", "mbedcrypto"]),
+            // For macOS, we require the precise link path because we expect OpenSSL to be provided
+            // by using Homebrew.
+            Self::OpenSsl => (
+                env_is("CARGO_CFG_TARGET_OS", "macos").then_some("/opt/homebrew/opt/openssl/lib"),
+                &["ssl", "crypto"],
+            ),
+        };
 
-    fn libs(&self) -> &[&'static str] {
-        match self {
-            EncryptionDst::MbedTls { libs, .. } | EncryptionDst::OpenSsl { libs, .. } => libs,
-        }
-    }
-
-    fn rustc_link_search(&self) {
-        if let Some(search) = self.search() {
+        if let Some(search) = search {
             println!("cargo:rustc-link-search={search}");
         }
-    }
-
-    fn rustc_link_lib(&self) {
-        for lib in self.libs() {
+        for lib in libs {
             println!("cargo:rustc-link-lib={lib}");
         }
     }
 }
 
-fn prepare_mbedtls(src: PathBuf, sanitizer_flags: &[&str]) -> EncryptionDst {
-    // Build bundled copy of `mbedtls` with CMake.
+/// Prepares CMake build with the settings shared by all bundled libraries.
+fn cmake_config(src: PathBuf, sanitizer_flags: &[&str]) -> cmake::Config {
     let mut cmake = cmake::Config::new(src);
     cmake
         // Use explicit paths here to avoid generating files where we do not expect them below.
         .define("CMAKE_INSTALL_INCLUDEDIR", CMAKE_INCLUDE)
         // Some systems (Fedora) default to `lib64/` instead of `lib/` for 64-bit libraries.
-        .define("CMAKE_INSTALL_LIBDIR", CMAKE_LIB)
-        // Use same C11 standard as is used for building `open62541`.
-        .define("C_STANDARD", "11")
-        // Skip building binary programs unnecessary for linking library.
-        .define("ENABLE_PROGRAMS", "OFF")
-        // Skip building test programs that we are not going to run anyway.
-        .define("ENABLE_TESTING", "OFF");
+        .define("CMAKE_INSTALL_LIBDIR", CMAKE_LIB);
 
     // Enable address sanitizer if requested.
     for flag in sanitizer_flags {
         cmake.cflag(flag).cxxflag(flag);
     }
+    if !sanitizer_flags.is_empty() {
+        // Let CMake check the compiler without linking an executable. This would require the
+        // sanitizer runtime of the C compiler, which may not be installed and is not needed for the
+        // final artifact (it uses the runtime from Rust).
+        cmake.define("CMAKE_TRY_COMPILE_TARGET_TYPE", "STATIC_LIBRARY");
+    }
+
+    cmake
+}
+
+fn prepare_mbedtls(src: PathBuf, sanitizer_flags: &[&str]) -> EncryptionDst {
+    // Build bundled copy of `mbedtls` with CMake.
+    let mut cmake = cmake_config(src, sanitizer_flags);
+    cmake
+        // Skip building binary programs unnecessary for linking library.
+        .define("ENABLE_PROGRAMS", "OFF")
+        // Skip building test programs that we are not going to run anyway.
+        .define("ENABLE_TESTING", "OFF");
 
     // Free the frame pointer register on 32-bit ARM.
     //
     // Unoptimized (debug) builds with recent GCC keep a frame pointer, leaving too few registers
     // for the inline assembly in `bn_mul.h`: "'asm' operand has impossible constraints".
     // <https://github.com/Mbed-TLS/mbedtls/issues/9875>
-    if matches!(env::var("CARGO_CFG_TARGET_ARCH"), Ok(arch) if arch == "arm") {
+    if env_is("CARGO_CFG_TARGET_ARCH", "arm") {
         cmake.cflag("-fomit-frame-pointer");
     }
 
@@ -295,24 +311,7 @@ fn prepare_mbedtls(src: PathBuf, sanitizer_flags: &[&str]) -> EncryptionDst {
     // fixed upstream.
     cmake.define("MBEDTLS_FATAL_WARNINGS", "OFF");
 
-    let dst = cmake.build();
-
-    // The set of MbedTLS libraries that must be linked to work with `open62541` has been taken from
-    // <https://github.com/open62541/open62541/blob/master/tools/cmake/FindMbedTLS.cmake>.
-    let libs = vec!["mbedtls", "mbedx509", "mbedcrypto"];
-
-    EncryptionDst::MbedTls { dst, libs }
-}
-
-fn prepare_openssl() -> EncryptionDst {
-    // For macOS, we require the precise link path because we expect OpenSSL to be provided by using
-    // Homebrew.
-    let search = matches!(env::var("CARGO_CFG_TARGET_OS"), Ok(os) if os == "macos")
-        .then_some("/opt/homebrew/opt/openssl/lib");
-
-    let libs = vec!["ssl", "crypto"];
-
-    EncryptionDst::OpenSsl { search, libs }
+    EncryptionDst::MbedTls { dst: cmake.build() }
 }
 
 fn build_open62541(
@@ -321,34 +320,21 @@ fn build_open62541(
     sanitizer_flags: &[&str],
 ) -> PathBuf {
     // Build bundled copy of `open62541` with CMake.
-    let mut cmake = cmake::Config::new(src);
+    let mut cmake = cmake_config(src, sanitizer_flags);
     cmake
-        // Use explicit paths here to avoid generating files where we do not expect them below.
-        .define("CMAKE_INSTALL_INCLUDEDIR", CMAKE_INCLUDE)
-        // Some systems (Fedora) default to `lib64/` instead of `lib/` for 64-bit libraries.
-        .define("CMAKE_INSTALL_LIBDIR", CMAKE_LIB)
-        // Explicitly set C11 standard to force Windows variants of `vsnprintf()` to conform to this
-        // standard. This also matches the expected (or supported) C standard of `open62541` itself.
-        .define("C_STANDARD", "11")
         // Override default value `ON` of `UA_ENABLE_DEBUG_SANITIZER`.
         // When the build type is Debug (which is what Cargo uses for test/debug builds) on UNIX with Clang,
         // it automatically appends -fsanitize=address,undefined -fno-omit-frame-pointer to all C compiler flags.
         // This causes libopen62541.a to be compiled with ASAN+UBSAN instrumentation. The Rust toolchain then
         // fails to link the test binary because the Apple Clang sanitizer runtime (libclang_rt.asan_osx_dynamic.dylib etc.)
-        // is not linked.
+        // is not linked. (The flags from `sanitizer_flags()` are only set when the runtime is linked.)
         .define("UA_ENABLE_DEBUG_SANITIZER", "OFF")
         // Python defaults to creating bytecode in `__pycache__` directories. During build, this may
         // happen when the tool `nodeset_compiler` is called. When we package a crate, builds should
         // never modify files outside of `OUT_DIR`, so we disable the cache to prevent this.
         .env("PYTHONDONTWRITEBYTECODE", "1");
 
-    // Unlike `UA_ENABLE_DEBUG_SANITIZER` above, this adds only the sanitizers that are enabled in
-    // the Rust build (and whose runtime is thus linked).
-    for flag in sanitizer_flags {
-        cmake.cflag(flag).cxxflag(flag);
-    }
-
-    if matches!(env::var("CARGO_CFG_TARGET_ENV"), Ok(env) if env == "musl") {
+    if env_is("CARGO_CFG_TARGET_ENV", "musl") {
         let arch = env::var("CARGO_CFG_TARGET_ARCH").expect("should have CARGO_CFG_TARGET_ARCH");
         // We require includes from the Linux headers which are not provided automatically when musl
         // is targeted (see https://github.com/open62541/open62541/issues/6360).
@@ -356,28 +342,9 @@ fn build_open62541(
         cmake
             .cflag("-idirafter/usr/include")
             .cflag(format!("-idirafter/usr/include/{arch}-linux-gnu"));
-
-        // Provide a shim for `<bits/stdio_lim.h>` which is a glibc-specific header that is not
-        // available in musl libc. `open62541` includes it directly in `eventloop_posix.h`. The
-        // standard constants it would define are already provided by standard headers (`<stdio.h>`
-        // and `<limits.h>`) that are included before this file in the same translation unit.
-        let out = PathBuf::from(env::var("OUT_DIR").expect("should have OUT_DIR"));
-        let shim_bits_dir = out.join("include-shim").join("bits");
-        fs::create_dir_all(&shim_bits_dir)
-            .expect("should create shim include directory for musl compatibility");
-        fs::write(
-            shim_bits_dir.join("stdio_lim.h"),
-            "/* Shim for musl libc compatibility.\n\
-             * The glibc-specific <bits/stdio_lim.h> is not available in musl libc.\n\
-             * The constants it defines are already provided by the standard headers\n\
-             * (<stdio.h> and <limits.h>) included earlier in the same translation unit.\n\
-             */\n",
-        )
-        .expect("should write bits/stdio_lim.h shim for musl compatibility");
-        cmake.cflag(format!("-idirafter{}", out.join("include-shim").display()));
     }
 
-    if matches!(env::var("TARGET"), Ok(env) if env == "x86_64-unknown-linux-gnu") {
+    if env_is("TARGET", "x86_64-unknown-linux-gnu") {
         // Disable LTO for x86_64-unknown-linux-gnu.
         //
         // Rust projects may use different linkers on x86_64-unknown-linux-gnu.
@@ -392,20 +359,16 @@ fn build_open62541(
     // changes the resulting `bindings.rs`.
     let encryption = match encryption {
         None => "OFF",
-        Some(EncryptionDst::MbedTls { dst, .. }) => {
+        Some(EncryptionDst::MbedTls { dst }) => {
             // Skip auto-detection and use explicit folders from `mbedtls` build.
             cmake
-                .define("MBEDTLS_FOLDER_INCLUDE", dst.join(CMAKE_INCLUDE))
-                .define("MBEDTLS_FOLDER_LIBRARY", dst.join(CMAKE_LIB))
-                .define("MBEDCRYPTO_INCLUDE_DIRS", dst.join(CMAKE_INCLUDE))
-                .define("MBEDCRYPTO_LIBRARY", dst.join(CMAKE_LIB))
                 .define("MBEDTLS_INCLUDE_DIRS", dst.join(CMAKE_INCLUDE))
                 .define("MBEDTLS_LIBRARY", dst.join(CMAKE_LIB))
-                .define("MBEDX509_INCLUDE_DIRS", dst.join(CMAKE_INCLUDE))
-                .define("MBEDX509_LIBRARY", dst.join(CMAKE_LIB));
+                .define("MBEDX509_LIBRARY", dst.join(CMAKE_LIB))
+                .define("MBEDCRYPTO_LIBRARY", dst.join(CMAKE_LIB));
             "MBEDTLS"
         }
-        Some(EncryptionDst::OpenSsl { .. }) => "OPENSSL",
+        Some(EncryptionDst::OpenSsl) => "OPENSSL",
     };
 
     cmake.define("UA_ENABLE_ENCRYPTION", encryption);
@@ -420,13 +383,15 @@ struct CustomCallbacks {
 }
 
 impl CustomCallbacks {
-    /// Checks if `filename` is inside CMake destination.
+    /// Reruns build when `filename` changes, unless it is inside CMake destination.
     ///
-    /// This may be used to ensure that we do not run a rebuild when files generated by CMake change
-    /// (it is not necessary to include those files because we already watch the CMake _sources_ and
-    /// trigger a rebuild when they change).
-    fn inside_dst(&self, filename: &str) -> bool {
-        Path::new(filename).starts_with(&self.dst)
+    /// This ensures that we do not run a rebuild when files generated by CMake change (it is not
+    /// necessary to include those files because we already watch the CMake _sources_ and trigger a
+    /// rebuild when they change).
+    fn rerun_if_changed(&self, filename: &str) {
+        if !Path::new(filename).starts_with(&self.dst) {
+            println!("cargo:rerun-if-changed={filename}");
+        }
     }
 }
 
@@ -434,22 +399,38 @@ impl CustomCallbacks {
 // necessary adjustments to the names of items for the final bindings.
 impl bindgen::callbacks::ParseCallbacks for CustomCallbacks {
     fn header_file(&self, filename: &str) {
-        // Make sure to rerun build when dependency outside of `dst/` changes.
-        if !self.inside_dst(filename) {
-            println!("cargo:rerun-if-changed={filename}");
-        }
+        self.rerun_if_changed(filename);
     }
 
     fn include_file(&self, filename: &str) {
-        // Make sure to rerun build when dependency outside of `dst/` changes.
-        if !self.inside_dst(filename) {
-            println!("cargo:rerun-if-changed={filename}");
-        }
+        self.rerun_if_changed(filename);
     }
 
     fn read_env_var(&self, key: &str) {
         // Make sure to rerun build when environment variable changes.
         println!("cargo:rerun-if-env-changed={key}");
+    }
+
+    fn modify_macro(&self, name: &str, tokens: &mut Vec<Token>) {
+        // Status codes are defined as `((UA_StatusCode) 0x...)`. `bindgen` is not able to parse type
+        // casts and would skip them, so we remove the cast (and restore the type in `int_macro()`).
+        if name.starts_with(STATUS_CODE_PREFIX) {
+            let cast: [&[u8]; 3] = [b"(", b"UA_StatusCode", b")"];
+            if let Some(start) = tokens
+                .windows(cast.len())
+                .position(|window| window.iter().map(|token| &*token.raw).eq(cast))
+            {
+                tokens.drain(start..start + cast.len());
+            }
+        }
+    }
+
+    fn int_macro(&self, name: &str, _value: i64) -> Option<IntKind> {
+        name.starts_with(STATUS_CODE_PREFIX)
+            .then_some(IntKind::Custom {
+                name: "UA_StatusCode",
+                is_signed: false,
+            })
     }
 
     fn item_name(&self, original_item_name: bindgen::callbacks::ItemInfo<'_>) -> Option<String> {

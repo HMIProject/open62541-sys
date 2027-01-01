@@ -3,7 +3,8 @@ name = "open62541-sys"
 version = "0.6.7"
 authors = ["HMI Project"]
 edition = "2024"
-# Keep MSRV in sync with `test.yaml`/`build.rs`. Use versions that are at least 6 months old.
+# Use versions that are at least 6 months old.
+# The workflow `.github/workflows/rust-toolchains.yaml` extracts the version from this line.
 rust-version = "1.85"
 description = "Low-level, unsafe bindings for the C11 library open62541, an open source and free implementation of OPC UA (OPC Unified Architecture)."
 documentation = "https://docs.rs/open62541-sys"
@@ -59,65 +60,41 @@ include = [
 
 [build-dependencies]
 bindgen = { version = "0.73.2", default-features = false, features = ["logging", "runtime"] }
-cc = "1.14.0"
+cc = "1.17.0"
 cmake = "0.1.58"
-version_check = "0.9.5"
 
 [features]
-default = []
 mbedtls = []
 
 [lints.rust]
-future_incompatible = { level = "warn", priority = -1 }
-keyword_idents = { level = "warn", priority = -1 }
-let_underscore = { level = "warn", priority = -1 }
+elided_lifetimes_in_paths = "warn"
+explicit_outlives_requirements = "warn"
+let_underscore = "warn"
 missing_debug_implementations = "warn"
-nonstandard_style = { level = "warn", priority = -1 }
-refining_impl_trait = { level = "warn", priority = -1 }
-rust_2018_compatibility = { level = "warn", priority = -1 }
-rust_2018_idioms = { level = "warn", priority = -1 }
-rust_2021_compatibility = { level = "warn", priority = -1 }
-rust_2024_compatibility = { level = "warn", priority = -1 }
 trivial_casts = "warn"
 trivial_numeric_casts = "warn"
 unreachable_pub = "warn"
-# `bindgen` generates unsafe code to enable FFI.
-unsafe_code = "allow"
-unsafe_op_in_unsafe_fn = "warn"
-unused = { level = "warn", priority = -1 }
-warnings = "warn"
+unused = "warn"
 
 [lints.clippy]
-# `bindgen` generates code with absolute paths.
-absolute_paths = "allow"
+# Lower priority than the individual lints below, so that they can override the group.
+pedantic = { level = "warn", priority = -1 }
 allow_attributes = "warn"
 allow_attributes_without_reason = "warn"
 as_conversions = "warn"
 as_ptr_cast_mut = "warn"
 as_underscore = "warn"
-cast_possible_truncation = "warn"
 clone_on_ref_ptr = "warn"
-default_trait_access = "warn"
-enum_variant_names = "warn"
 error_impl_error = "warn"
-# We use `expect()` to panic in build script.
-ok_expect = "allow"
 fallible_impl_from = "warn"
-format_push_string = "warn"
 get_unwrap = "warn"
-index_refutable_slice = "warn"
 indexing_slicing = "warn"
-manual_assert = "warn"
-match_wild_err_arm = "warn"
 missing_assert_message = "warn"
 missing_const_for_fn = "warn"
-missing_errors_doc = "warn"
 mod_module_files = "warn"
 module_name_repetitions = "warn"
 panic = "warn"
 panic_in_result_fn = "warn"
-pedantic = { level = "warn", priority = -1 }
-should_panic_without_expect = "warn"
 string_slice = "warn"
 unimplemented = "warn"
 unnecessary_self_imports = "warn"
