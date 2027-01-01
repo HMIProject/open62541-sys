@@ -50,6 +50,10 @@ repos:
     rev: 196d7f63a29e2249986aaeb14e469442a0e73c85 # frozen: v0.85.0
     hooks:
       - id: oxfmt
+        # Ignored by oxfmt, which fails if no other files are passed.
+        # Without the explicit exclude oxfmt could fail depending on file batching.
+        # Might become obsolete when fixed in the plugin or oxfmt.
+        exclude: (^|/)Cargo\.lock$
         types_or:
           - json
           - markdown
