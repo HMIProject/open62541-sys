@@ -9,13 +9,13 @@ fmt:
 
 # Run clippy
 clippy:
-    CARGO_BUILD_WARNINGS=deny cargo clippy --locked --workspace --no-deps --all-targets
-    CARGO_BUILD_WARNINGS=deny cargo clippy --locked --workspace --no-deps --all-targets --all-features
+    CARGO_BUILD_WARNINGS=deny cargo clippy --locked --all-targets
+    CARGO_BUILD_WARNINGS=deny cargo clippy --locked --all-targets --all-features
 
 # Run unit tests
 test:
-    RUST_BACKTRACE=1 cargo test --locked --workspace -- --nocapture
-    RUST_BACKTRACE=1 cargo test --locked --workspace --all-features -- --nocapture
+    RUST_BACKTRACE=1 cargo test --locked -- --nocapture
+    RUST_BACKTRACE=1 cargo test --locked --all-features -- --nocapture
 
 # Set up (and update) tooling
 setup:
