@@ -3,7 +3,8 @@ name = "open62541-sys"
 version = "0.6.7"
 authors = ["HMI Project"]
 edition = "2024"
-# Keep MSRV in sync with `RUST_MSRV` in `.github/workflows/msrv.yaml`. Use versions that are at least 6 months old.
+# Use versions that are at least 6 months old.
+# The workflow `.github/workflows/rust-toolchains.yaml` extracts the version from this line.
 rust-version = "1.85"
 description = "Low-level, unsafe bindings for the C11 library open62541, an open source and free implementation of OPC UA (OPC Unified Architecture)."
 documentation = "https://docs.rs/open62541-sys"
@@ -66,15 +67,18 @@ cmake = "0.1.58"
 mbedtls = []
 
 [lints.rust]
-let_underscore = { level = "warn", priority = -1 }
+elided_lifetimes_in_paths = "warn"
+explicit_outlives_requirements = "warn"
+let_underscore = "warn"
 missing_debug_implementations = "warn"
-rust_2018_idioms = { level = "warn", priority = -1 }
 trivial_casts = "warn"
 trivial_numeric_casts = "warn"
 unreachable_pub = "warn"
-unused = { level = "warn", priority = -1 }
+unused = "warn"
 
 [lints.clippy]
+# Lower priority than the individual lints below, so that they can override the group.
+pedantic = { level = "warn", priority = -1 }
 allow_attributes = "warn"
 allow_attributes_without_reason = "warn"
 as_conversions = "warn"
@@ -91,7 +95,6 @@ mod_module_files = "warn"
 module_name_repetitions = "warn"
 panic = "warn"
 panic_in_result_fn = "warn"
-pedantic = { level = "warn", priority = -1 }
 string_slice = "warn"
 unimplemented = "warn"
 unnecessary_self_imports = "warn"

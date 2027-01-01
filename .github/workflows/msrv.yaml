@@ -1,5 +1,6 @@
 # yaml-language-server: $schema=https://json.schemastore.org/github-workflow
 
+# Same as file name.
 name: msrv
 
 permissions:
@@ -12,54 +13,28 @@ on:
       - main
   workflow_dispatch:
 
+# Cancel superseded runs of pull requests, but never those on main.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
 env:
+  # Disable incremental compilation for faster from-scratch builds.
   CARGO_INCREMENTAL: 0
+  # Disable debug info to improve cache efficiency. The `test` profile inherits this setting.
+  # Different settings for both profiles would build the bundled C libraries twice.
+  CARGO_PROFILE_DEV_DEBUG: 0
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: short
-  # Minimum supported Rust version. Keep in sync with `rust-version` in `Cargo.toml`.
-  RUST_MSRV: "1.85"
 
 jobs:
-  # Lints differ between Rust versions. The latest stable version is covered by
-  # `pre-commit.yaml`.
-  clippy:
-    runs-on: ubuntu-latest
+  toolchains:
+    uses: ./.github/workflows/rust-toolchains.yaml
 
-    steps:
-      - name: Install Rust toolchain
-        # Use specific Rust version that is the minimum supported `rust-version`
-        # (MSRV).
-        # Specify the Rust toolchain explicitly to prevent issues with Dependabot.
-        uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: ${{ env.RUST_MSRV }}
-          components: clippy
-
-      # Check out the repository before the remaining steps that depend on it.
-      # All preceding steps are independent of the repository contents.
-      - name: Check out repository
-        uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-          submodules: recursive
-
-      - name: Cache Rust toolchain and build artifacts
-        uses: Swatinem/rust-cache@v2
-        with:
-          # The cache should not be shared between different workflows and jobs.
-          shared-key: ${{ github.workflow }}-${{ github.job }}
-
-      - name: Run clippy with all features enabled
-        run: >-
-          cargo clippy
-          --locked --all-features --all-targets
-          -- -D warnings
-
+  # Lints are covered by `pre-commit.yaml`, also for the MSRV.
   test:
+    needs: toolchains
+
     strategy:
       # Don't give up on the whole matrix if one variant fails.
       fail-fast: false
@@ -125,16 +100,14 @@ jobs:
           echo "CARGO_TARGET_DIR=C:\t" >> $env:GITHUB_ENV
 
       - name: Install Rust toolchain
-        # Use specific Rust version that is the minimum supported `rust-version`
-        # (MSRV).
-        # Specify the Rust toolchain explicitly to prevent issues with Dependabot.
-        uses: dtolnay/rust-toolchain@master
+        # Use the minimum supported `rust-version` (MSRV) from `Cargo.toml`.
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
-          toolchain: ${{ env.RUST_MSRV }}
+          toolchain: ${{ needs.toolchains.outputs.msrv }}
           targets: ${{ matrix.target }}
 
       - name: Install cross-compilation tools
-        uses: taiki-e/setup-cross-toolchain-action@v1
+        uses: taiki-e/setup-cross-toolchain-action@be8cad6b026df20e8391bf21ae06f34a569cf34a # v1.46.1
         with:
           # Setting the target sets the `CARGO_BUILD_TARGET` environment variable,
           # so there is no need for an explicit `--target` flag in each build step.
@@ -142,23 +115,21 @@ jobs:
           # using the default target of the runner.
           target: ${{ matrix.target }}
 
-      - name: Install cargo-binstall
-        uses: cargo-bins/cargo-binstall@main
-
-      - name: Install Cargo helpers
-        run: >-
-          cargo binstall cargo-hack
+      - name: Install cargo-hack
+        uses: taiki-e/install-action@3e258e9f8bebcb4a8b78db183a4c155b8469827b # v2.91.15
+        with:
+          tool: cargo-hack
 
       # Check out the repository before the remaining steps that depend on it.
       # All preceding steps are independent of the repository contents.
       - name: Check out repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           submodules: recursive
 
       - name: Cache Rust toolchain and build artifacts
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           # The cache should not be shared between different workflows, jobs, and targets.
           shared-key: ${{ github.workflow }}-${{ github.job }}-${{ matrix.target }}-${{ matrix.runner_os }}
